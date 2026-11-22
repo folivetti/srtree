@@ -82,14 +82,14 @@ parsePatExpr :: ParsePat
 parsePatExpr = parsePatternExpr (prefixOps : binOps) [] var
   where
     prefixOps = Prelude.map (uncurry prefix)
-                [ ("id", id), ("abs", abs)
+                [ ("id", id), ("abs", abs), ("negate", negate), ("neg", negate)
                   , ("sinh", sinh), ("cosh", cosh), ("tanh", tanh)
                   , ("sin", sin), ("cos", cos), ("tan", tan)
                   , ("asinh", asinh), ("acosh", acosh), ("atanh", atanh)
                   , ("asin", asin), ("acos", acos), ("atan", atan)
                   , ("sqrtabs", sqrtabs'), ("sqrt", sqrt), ("cbrt", cbrt'), ("square", (**2))
                   , ("logabs", logabs'), ("log", log), ("exp", exp), ("cube", cube'), ("recip", recip')
-                  , ("Id", id), ("Abs", abs)
+                  , ("Id", id), ("Abs", abs), ("Negate", negate), ("Neg", negate)
                   , ("Sinh", sinh), ("Cosh", cosh), ("Tanh", tanh)
                   , ("Sin", sin), ("Cos", cos), ("Tan", tan)
                   , ("ASinh", asinh), ("ACosh", acosh), ("ATanh", atanh)
@@ -142,6 +142,10 @@ parsePatternExpr :: [[Operator B.ByteString Pattern]] -> [ParsePat -> ParsePat] 
 parsePatternExpr table binFuns var =
     do e <- expr
        many1' space
+       -- refuse trailing garbage: without this, "x * f(nope)" silently parses
+       -- as just "x" (the expression parser stops early and eitherResult
+       -- ignores the unconsumed input)
+       endOfInput <?> "unexpected trailing input in pattern"
        pure e
   where
     term  = parens expr <|> choice (Prelude.map ($ expr) binFuns) <|> coef <|> var <?> "term"

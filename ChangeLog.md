@@ -1,5 +1,16 @@
 # Changelog for srtree
 
+## 3.0.2.0
+
+- **Pattern parser: reject trailing input** (`Text.ParseRule`): a pattern with
+  trailing garbage (e.g. an unknown function like `negate(v1)` before this
+  release) was silently truncated — `v0 * recip(exp(nope(v1)))` parsed as just
+  `v0`, so a user rule could quietly become something completely different
+  (and unsound). The parser now fails with `unexpected trailing input in
+  pattern`.
+- **Pattern vocabulary: `negate`/`neg`** (and capitalized aliases) encoding
+  negation as `-1 * x`, matching the rule DSL's `negate`.
+
 ## 3.0.1.0
 
 - **User-supplied equivalence rules** (new exposed module `Text.ParseRule`):
