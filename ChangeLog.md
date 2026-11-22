@@ -1,5 +1,61 @@
 # Changelog for srtree
 
+## 3.0.1.0
+
+- **User-supplied equivalence rules** (new exposed module `Text.ParseRule`):
+  parsing and resolution of user-written eqsat rules and rule sets.
+  - `parseRule` / `parseRules`: rule syntax `lhs -> rhs` (also `=>`),
+    `lhs <=> rhs` (also `==`), optional conditions on the matched wildcards
+    (`x / x -> 1 | isNotZero(x), isPositive(y)`). Patterns use the usual
+    expression syntax; `v<i>` or a single letter `[a-zA-Z]` are wildcards.
+    Validation rejects unbound target/condition variables and unknown
+    predicates. `#` comments; one rule per line or `;`-separated.
+  - `conditionRegistry`: the named condition predicates usable in rules
+    (`isConst`, `isConstPos`, `isNotParam`, `isNotZero`, `isEven`,
+    `isInteger`, `isPositive`, `isValid`).
+  - `rulesetNames` / `rulesetByName` / `resolveRules`: builtin rule sets
+    (`default`, `params`, `simple`, `constant`, `basic`, `fun`,
+    `merge-only`), `@FILE` rule files, or inline `;`-separated rules.
+- **`Algorithm.EqSat.Simplify`**: new `rewritesMergeOnly` rule set (rules that
+  only merge e-classes or shrink expressions without introducing new
+  sub-expressions: `x + 0 -> x`, `x * 1 -> x`, `x - x -> 0`, `x / x -> 1`,
+  ...). Newly exported: `ConstrFun`, `isConstPt`, `isConstPos`, `isNotParam`,
+  `isNotZero`, `isEven`, `isInteger`, `isPositive`, `isValid`,
+  `rewritesWithParam`.
+
+## 3.0.0.7
+
+- **Bound profile-likelihood walk restarts** (`ConfidenceIntervals`): the
+  per-parameter profile walk restarted from every marginally better optimum it
+  found and `getAllProfiles`' restart limit was a no-op (both branches
+  identical), so profiling weakly-identified parameters could run effectively
+  forever. `getProfile` now caps internal restarts (5) and `getAllProfiles`
+  gives up after its restart limit instead of re-profiling indefinitely.
+- **`PowerAbs` static-base gradient fix** (`Algorithm.SRTree.AD.Unboxed`): in
+  the multi-threaded `evalGradVec` backward pass, the static-left/dynamic-right
+  case of opcode 5 (`PowerAbs`, i.e. `|l|^r`) passed the static left child's
+  buffer offset to `bwdST` instead of the dynamic right child's. The computed
+  exponent gradient was written to the static node's unused adjoint slot, so
+  parameters in the exponent (e.g. `|x0|^(t0*x0)`) received no gradient. This
+  silently degraded NLopt fits for such expressions (wrong eggp fitness and
+  refits); the gradient is now accumulated on the correct right child.
+  Added a finite-difference regression test for this case.
+
+## 3.0.0.6
+
+- **AD theta-length guards** (`Algorithm.SRTree.AD.CompiledAD` +
+  `Algorithm.SRTree.AD.Unboxed`): `CompiledTree` gains `ctMaxParam` and
+  `evalGrad`/`evalGradVec`/`evalLossVec` fail soft with NaN when the theta
+  vector is shorter than the tree's largest `Param` index, instead of writing
+  out of bounds (which corrupted the heap).
+- **Param bounds guards** (`Data.SRTree.Eval`): `compile`, `compileLoss` and
+  `evalTree` return NaN for a `Param` index beyond the theta length.
+- **Confidence intervals** (`Algorithm.SRTree.ConfidenceIntervals`): added
+  `maxParamOf` and `distExtraParams`; `getAllProfiles` now validates theta
+  against the tree's max param plus the distribution's extra parameters, and
+  supports 1-parameter models (previously required >= 2). Removed a leftover
+  `Debug.Trace`.
+
 ## 3.0.0.5
 
 - **Fix NLopt re-entered thousands of times per fit** (`NonlinearOpt` + `SearchSR`):

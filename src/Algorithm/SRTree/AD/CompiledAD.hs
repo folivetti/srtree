@@ -36,4 +36,5 @@ data CompiledTree = CompiledTree
   , ctFcode  :: !(VU.Vector Int)                     -- id -> Uni: fromEnum Function
   , ctOcode  :: !(VU.Vector Int)                     -- id -> Bin: fromEnum Op
   , ctVars   :: !(VB.Vector (VU.Vector Double))      -- leaf source columns xss ++ [y, yErr] (referenced, not copied)
+  , ctMaxParam :: !Int                               -- largest Param index in the tree (-1 if none)
   }

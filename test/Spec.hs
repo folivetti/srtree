@@ -62,6 +62,28 @@ test_grad = TestCase $ do
   assertBool "evalGrad gradient != finite diff"
     (and (zipWith (\a b -> abs (a - b) < 1e-4) (VS.toList g0) gfd))
 
+-- Regression for the PowerAbs (opcode 5) static-left/dynamic-right backward
+-- case: the exponent parameter's gradient used to be written to the static
+-- left child's unused adjoint slot, silently dropping it from evalGradVec.
+test_grad_powerabs_static_base :: Test
+test_grad_powerabs_static_base = TestCase $ do
+  let xss   = [VU.fromList [1.5, 2.0, 3.0, 4.0]]
+      y     = VU.fromList [1.0, 2.0, 3.0, 4.0]
+      tree  = Fix (Bin PowerAbs (var 0) (param 0 * var 0))  -- |x0| ** (t0*x0)
+      theta = VS.fromList [0.5]
+      ct    = compileTree xss y Nothing tree
+      (f0, g0) = evalGrad ct theta
+      (f1, g1) = evalGradVec ct theta
+      h     = 1e-6
+      (fp, _) = evalGradVec ct (VS.fromList [0.5 + h])
+      (fm, _) = evalGradVec ct (VS.fromList [0.5 - h])
+      gfd   = (fp - fm) / (2 * h)
+  assertBool "PowerAbs ST objective mismatch" (abs (f1 - f0) < 1e-9 * max 1 (abs f0))
+  assertBool ("PowerAbs ST evalGradVec gradient mismatch: " ++ show (VS.toList g1, gfd))
+    (abs (g1 VS.! 0 - gfd) < 1e-4 * max 1 (abs gfd))
+  assertBool ("PowerAbs ST evalGrad gradient mismatch: " ++ show (VS.toList g0, gfd))
+    (abs (g0 VS.! 0 - gfd) < 1e-4 * max 1 (abs gfd))
+
 test_benchgrad :: Test
 test_benchgrad = TestCase $ do
   let genTerm    = do coin <- tossBiased 0.4
@@ -107,6 +129,7 @@ main = do
   counts <- runTestTT $ TestList
     [ t1
     , t2
+    , TestLabel "grad-powerabs-st" test_grad_powerabs_static_base
     , TestLabel "benchgrad" test_benchgrad
     , TestLabel "eqsat" EqSatTests.tests
     , TestLabel "store" StoreTests.tests

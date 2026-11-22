@@ -1,87 +1,55 @@
 name:                srtree
-version:             2.0.1.8
+version:             3.0.1.0
 synopsis:            A general library to work with Symbolic Regression expression trees.
+description:         A Symbolic Regression Tree data structure to work with mathematical expressions with support to first order derivative and simplification;
 github:              "folivetti/srtree"
 license:             BSD3
+license-file:        LICENSE
 author:              "Fabricio Olivetti de França"
 maintainer:          "fabricio.olivetti@gmail.com"
-category:            Math, Data, Data Structures
 copyright:           "2023 Fabricio Olivetti de França"
+category:            Math, Data, Data Structures
 
 extra-source-files:
 - README.md
 - ChangeLog.md
 
-# Metadata used when publishing your package
-# synopsis:            Short description of your package
-# category:            Web
-
-# To avoid duplicated efforts in documentation and dealing with the
-# complications of embedding Haddock markup inside cabal files, it is
-# common to point users to the README.md file.
-description:         A Symbolic Regression Tree data structure to work with mathematical expressions with support to first order derivative and simplification;
-
-dependencies:
-- base >= 4.19 && < 5
-- mtl >= 2.2 && < 2.4
-- containers >= 0.6.7 && < 0.9
-- random >= 1.2 && < 1.4
-- vector >= 0.12 && < 0.14
-- filepath >= 1.4.0.0 && < 1.6
-- split >= 0.2.5 && < 0.3
-- zlib >= 0.6.3 && < 0.8
-- bytestring >= 0.11 && < 0.13
-- primitive
-- deepseq
-- async
-- attoparsec >= 0.14.4 && < 0.15
-- attoparsec-expr >= 0.1.1.2 && < 0.2
-- parallel
-- accelerate
-- accelerate-llvm-native
-- exceptions
-- statistics 
-- lens
-- hashable
-- binary
-- unordered-containers
-- ieee754
+language: Haskell2010
 
 library:
   source-dirs: src
-  extra-libraries:     nlopt
   ghc-options:
-    - -fwarn-incomplete-patterns
+  - -O2
+  - -fwarn-incomplete-patterns
+  - -fspec-constr
+  extra-libraries: nlopt
+  dependencies:
+  - async >=2.2 && <2.3
+  - attoparsec >=0.14.4 && <0.15
+  - attoparsec-expr >=0.1.1.2 && <0.2
+  - base >=4.19 && <5
+  - binary >=0.8 && <0.9
+  - bytestring >=0.11 && <0.13
+  - containers >=0.6.7 && <0.9
+  - deepseq >=1.4 && <1.6
+  - directory >=1.3 && <1.4
+  - exceptions >=0.10 && <0.11
+  - filepath >=1.4.0.0 && <1.6
+  - hashable >=1.4 && <1.6
+  - ieee754 >=0.8 && <0.9
+  - lens >=5.0 && <6
+  - mtl >=2.2 && <2.4
+  - parallel >=3.2 && <3.4
+  - primitive >=0.8 && <0.10
+  - random >=1.2 && <1.4
+  - split >=0.2.5 && <0.3
+  - statistics >=0.15 && <0.17
+  - time >=1.9 && <1.15
+  - unordered-containers >=0.2 && <0.3
+  - vector >=0.12 && <0.14
+  - zlib >=0.6.3 && <0.8
 
 executables:
-  srtree-report:
-    main:                Main.hs
-    source-dirs:         apps/Report
-    ghc-options:
-    - -threaded
-    - -rtsopts
-    - -with-rtsopts=-N
-    - -O2
-    dependencies:
-    - srtree
-    - optparse-applicative
-    - accelerate
-    - accelerate-llvm-native
-    - attoparsec
-    - bytestring
-    - containers
-    - deepseq
-    - exceptions
-    - filepath
-    - mtl
-    - parallel
-    - primitive
-    - random
-    - split
-    - statistics
-    - vector
-    - zlib
-
   bench:
     main:                Main.hs
     source-dirs:         apps/Bench
@@ -101,8 +69,31 @@ executables:
     - -fmax-simplifier-iterations=20
     - -fexpose-all-unfoldings
     dependencies:
+    - async >=2.2 && <2.3
+    - attoparsec >=0.14.4 && <0.15
+    - attoparsec-expr >=0.1.1.2 && <0.2
+    - base >=4.19 && <5
+    - binary >=0.8 && <0.9
+    - bytestring >=0.11 && <0.13
+    - containers >=0.6.7 && <0.9
+    - criterion >=1.5 && <2
+    - deepseq >=1.4 && <1.6
+    - directory >=1.3 && <1.4
+    - exceptions >=0.10 && <0.11
+    - filepath >=1.4.0.0 && <1.6
+    - hashable >=1.4 && <1.6
+    - ieee754 >=0.8 && <0.9
+    - lens >=5.0 && <6
+    - mtl >=2.2 && <2.4
+    - parallel >=3.2 && <3.4
+    - primitive >=0.8 && <0.10
+    - random >=1.2 && <1.4
+    - split >=0.2.5 && <0.3
     - srtree
-    - criterion
+    - statistics >=0.15 && <0.17
+    - unordered-containers >=0.2 && <0.3
+    - vector >=0.12 && <0.14
+    - zlib >=0.6.3 && <0.8
 
   bench-eqsat:
     main:                Main.hs
@@ -113,8 +104,85 @@ executables:
     - -with-rtsopts=-N
     - -O2
     dependencies:
+    - async >=2.2 && <2.3
+    - attoparsec >=0.14.4 && <0.15
+    - attoparsec-expr >=0.1.1.2 && <0.2
+    - base >=4.19 && <5
+    - binary >=0.8 && <0.9
+    - bytestring >=0.11 && <0.13
+    - containers >=0.6.7 && <0.9
+    - criterion >=1.5 && <2
+    - deepseq >=1.4 && <1.6
+    - directory >=1.3 && <1.4
+    - exceptions >=0.10 && <0.11
+    - filepath >=1.4.0.0 && <1.6
+    - hashable >=1.4 && <1.6
+    - ieee754 >=0.8 && <0.9
+    - lens >=5.0 && <6
+    - mtl >=2.2 && <2.4
+    - parallel >=3.2 && <3.4
+    - primitive >=0.8 && <0.10
+    - random >=1.2 && <1.4
+    - split >=0.2.5 && <0.3
     - srtree
-    - criterion
+    - statistics >=0.15 && <0.17
+    - unordered-containers >=0.2 && <0.3
+    - vector >=0.12 && <0.14
+    - zlib >=0.6.3 && <0.8
+
+  srtree-report:
+    main:                Main.hs
+    source-dirs:         apps/Report
+    ghc-options:
+    - -threaded
+    - -rtsopts
+    - -with-rtsopts=-N
+    - -O2
+    dependencies:
+    - async >=2.2 && <2.3
+    - attoparsec >=0.14.4 && <0.15
+    - attoparsec-expr >=0.1.1.2 && <0.2
+    - base >=4.19 && <5
+    - binary >=0.8 && <0.9
+    - bytestring >=0.11 && <0.13
+    - containers >=0.6.7 && <0.9
+    - deepseq >=1.4 && <1.6
+    - directory >=1.3 && <1.4
+    - exceptions >=0.10 && <0.11
+    - filepath >=1.4.0.0 && <1.6
+    - hashable >=1.4 && <1.6
+    - ieee754 >=0.8 && <0.9
+    - lens >=5.0 && <6
+    - mtl >=2.2 && <2.4
+    - optparse-applicative >=0.16 && <0.20
+    - parallel >=3.2 && <3.4
+    - primitive >=0.8 && <0.10
+    - random >=1.2 && <1.4
+    - split >=0.2.5 && <0.3
+    - srtree
+    - statistics >=0.15 && <0.17
+    - unordered-containers >=0.2 && <0.3
+    - vector >=0.12 && <0.14
+    - zlib >=0.6.3 && <0.8
+
+  test-ci:
+    main:                Main.hs
+    source-dirs:         apps/TestCI
+    ghc-options:
+    - -threaded
+    - -rtsopts
+    - -with-rtsopts=-N
+    - -O2
+    dependencies:
+    - base >=4.19 && <5
+    - srtree
+    - bytestring >=0.11 && <0.13
+    - containers >=0.6.7 && <0.9
+    - vector >=0.12 && <0.14
+    - exceptions >=0.10 && <0.11
+    - directory >=1.3 && <1.4
+    - filepath >=1.4.0.0 && <1.6
+    - random >=1.2 && <1.4
 
 tests:
   srtree-test:
@@ -125,6 +193,28 @@ tests:
     - -rtsopts
     - -with-rtsopts=-N
     dependencies:
+    - HUnit >=1.6 && <1.7
+    - async >=2.2 && <2.3
+    - attoparsec >=0.14.4 && <0.15
+    - attoparsec-expr >=0.1.1.2 && <0.2
+    - base >=4.19 && <5
+    - binary >=0.8 && <0.9
+    - bytestring >=0.11 && <0.13
+    - containers >=0.6.7 && <0.9
+    - deepseq >=1.4 && <1.6
+    - directory >=1.3 && <1.4
+    - exceptions >=0.10 && <0.11
+    - filepath >=1.4.0.0 && <1.6
+    - hashable >=1.4 && <1.6
+    - ieee754 >=0.8 && <0.9
+    - lens >=5.0 && <6
+    - mtl >=2.2 && <2.4
+    - parallel >=3.2 && <3.4
+    - primitive >=0.8 && <0.10
+    - random >=1.2 && <1.4
+    - split >=0.2.5 && <0.3
     - srtree
-    - ad
-    - HUnit
+    - statistics >=0.15 && <0.17
+    - unordered-containers >=0.2 && <0.3
+    - vector >=0.12 && <0.14
+    - zlib >=0.6.3 && <0.8

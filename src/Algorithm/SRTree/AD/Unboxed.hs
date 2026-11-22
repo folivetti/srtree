@@ -69,8 +69,21 @@ import Algorithm.SRTree.AD.CompiledAD
 compileTree :: [VU.Vector Double] -> VU.Vector Double -> Maybe (VU.Vector Double) -> Fix SRTree -> CompiledTree
 compileTree xss ys mYErr tree =
     CompiledTree { ctNodes = nodes, ctRoot = root, ctDyn = dynArr, ctStatic = staticArr, ctStaticBase = staticBaseArr, ctM = m, ctNPred = root + 1
-                 , ctKind = kindArr, ctArg = argArr, ctArg2 = arg2Arr, ctFcode = fcodeArr, ctOcode = ocodeArr, ctVars = vars }
+                 , ctKind = kindArr, ctArg = argArr, ctArg2 = arg2Arr, ctFcode = fcodeArr, ctOcode = ocodeArr, ctVars = vars
+                 , ctMaxParam = maxParam }
   where
+    -- Largest Param index referenced by the tree (-1 when there is none).
+    -- The evaluation kernels index theta by Param index, so a theta shorter
+    -- than maxParam + 1 would read/write out of bounds; the eval entry points
+    -- use this value to fail soft (NaN) instead of corrupting memory.
+    maxParam = maximum (negate 1 : cata algP tree)
+      where algP :: SRTree [Int] -> [Int]
+            algP (Param ix)   = [ix]
+            algP (Var _)      = []
+            algP (Const _)    = []
+            algP (Y _)        = []
+            algP (Uni _ t)    = t
+            algP (Bin _ l r)  = l <> r
     -- yErr is only defined when mYErr is present (a tree referencing Var -2
     -- always pairs with mYErr = Just e, see the likelihood loss wrappers). The
     -- ctVars list must stay well-defined for every column even when mYErr is
@@ -304,7 +317,11 @@ resolveStatic static vars kind arg staticBase nFeats s0 k =
 -- arrays) while staying in plain ST: allocation drops from O(nodes * m)
 -- to O(nodes + params), and the tight inner loops are all unboxed.
 evalGrad :: CompiledTree -> V.Vector Double -> (Double, V.Vector Double)
-evalGrad ct theta = runST $ do
+evalGrad ct theta
+  -- theta shorter than the largest Param index would make the kernel
+  -- read/write out of bounds; fail soft with NaNs (NLopt rejects NaN).
+  | ctMaxParam ct >= V.length theta = (0/0, V.replicate (V.length theta) (0/0))
+  | otherwise = runST $ do
     fwd   <- VUM.new (root + 1)   -- node id -> forward value, current row
     adj   <- VUM.new (root + 1)   -- node id -> adjoint (dL/dnode), current row
     gradM <- VUM.replicate p 0    -- accumulated per-parameter gradient
@@ -396,7 +413,11 @@ evalGrad ct theta = runST $ do
 -- trades the O(nodes + params) scratch of the row-fused version for the
 -- O(nodes * m) fwd/adj columns of the massiv-style whole-column kernel.
 evalGradVec :: CompiledTree -> V.Vector Double -> (Double, V.Vector Double)
-evalGradVec ct theta = runST $ do
+evalGradVec ct theta
+  -- see the note in `evalGrad`: a theta shorter than the tree's largest
+  -- Param index must never reach the unsafe kernel accesses.
+  | ctMaxParam ct >= V.length theta = (0/0, V.replicate (V.length theta) (0/0))
+  | otherwise = runST $ do
     -- Per-chunk buffers of O(stride * chunk) instead of one O(stride * m)
     -- allocation per call: the fwd/adj matrices are streamed one chunk of
     -- `chunk` rows at a time, so the per-call allocation drops ~m/chunk x
@@ -505,7 +526,9 @@ evalGradVec ct theta = runST $ do
 -- but it cuts the per-call allocation ~30x so this is cheap enough for the
 -- val-eval hot path that runs once per explored expression.
 evalLossVec :: CompiledTree -> V.Vector Double -> Double
-evalLossVec ct theta = runST $ do
+evalLossVec ct theta
+  | ctMaxParam ct >= V.length theta = 0/0
+  | otherwise = runST $ do
     buf <- VUM.new (stride * chunk)
     go buf 0 0
   where
@@ -661,7 +684,7 @@ bwdBin nb fwd adj combo oc kb lb rb stSrc = case (combo, oc) of
   (2, 3) -> bwdST nb stSrc fwd adj (\dx _ gy fg -> (dx / gy, dx * (negate fg / gy))) kb rb
   (2, 4) -> bwdST nb stSrc fwd adj (\dx fx gy fg -> (fixNaN (dx * gy * fg / fx), fixNaN (dx * fg * log fx))) kb rb
   (2, 5) -> bwdST nb stSrc fwd adj (\dx fx gy fg ->
-             let v2 = abs fx in (fixNaN (dx * (fx * gy) * fg / (v2 * v2)), fixNaN (dx * fg * log (abs fx)))) kb lb
+             let v2 = abs fx in (fixNaN (dx * (fx * gy) * fg / (v2 * v2)), fixNaN (dx * fg * log (abs fx)))) kb rb
   (2, 6) -> bwdST nb stSrc fwd adj (\dx fx gy _ ->
              let dxl = dx * (recip . sqrt . (+1) . (^(2::Int))) gy
                  dxy = fx * gy * dxl ^ (3::Int)

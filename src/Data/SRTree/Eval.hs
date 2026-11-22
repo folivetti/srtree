@@ -163,7 +163,7 @@ compileLoss dataset tree y mYerr =
     alg (Var (-1)) = Static y
     alg (Var (-2)) = Static yErr
     alg (Var i)    = Static (dataset !! i)
-    alg (Param i)  = Dynamic (\th !idx -> th `V.unsafeIndex` i)
+    alg (Param i)  = Dynamic (\th !idx -> if i < V.length th then th `V.unsafeIndex` i else 0/0)
 
     -- 2. Univariate Functions
     alg (Uni f (Scl c))     = Scl (evalFun f c)
@@ -215,7 +215,7 @@ compile dataset tree =
     alg (Const c) = Scl c
     alg (Var i)   = Static (dataset !! i)
     -- Look at this! No more V.replicate. It just fetches the scalar directly.
-    alg (Param i) = Dynamic (\th !idx -> th `V.unsafeIndex` i)
+    alg (Param i) = Dynamic (\th !idx -> if i < V.length th then th `V.unsafeIndex` i else 0/0)
     alg (Y i)     = undefined -- this shouldn't be called
 
     -- 2. Univariate Functions
@@ -261,7 +261,7 @@ evalTree :: Columns -> Theta -> Fix SRTree -> Target
 evalTree xss params = cata $ 
     \case 
        Var ix     -> xss !! ix
-       Param ix   -> replicateAs xss $ params V.! ix
+       Param ix   -> replicateAs xss $ if ix < V.length params then params V.! ix else 0/0
        Const c    -> replicateAs xss c
        Y _        -> undefined
        Uni g t    -> evalFun g t

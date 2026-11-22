@@ -31,7 +31,6 @@ import Data.IORef
 import System.IO.Unsafe ( unsafePerformIO )
 import Control.Monad.Catch ( catch, SomeException )
 import Control.Exception ( evaluate )
-import Debug.Trace ( trace )
 
 -- | profile likelihood algorithms: Bates (classical), ODE (faster), Constrained (fastest)
 -- The Constrained approach returns only the endpoints.
@@ -196,6 +195,26 @@ recomputeStdErr et t = stdErr
     covMat = toRowMajor cov
     stdErr = U.generate k (\ix -> sqrt $ abs (covMat U.! (ix * k + ix)))
 
+-- | Largest `Param` index of a tree (-1 if none). Theta vectors are indexed
+-- by `Param` index, so profiling requires `U.length theta > maxParamOf tree`,
+-- plus the extra parameters appended by the loss (e.g. Gaussian's log-noise).
+maxParamOf :: Fix SRTree -> Int
+maxParamOf = maximum . (negate 1 :) . cata alg
+  where alg :: SRTree [Int] -> [Int]
+        alg (Param ix)  = [ix]
+        alg (Var _)     = []
+        alg (Const _)   = []
+        alg (Y _)       = []
+        alg (Uni _ t)   = t
+        alg (Bin _ l r) = l <> r
+
+-- | Extra parameters appended by 'buildDistLoss' for a distribution
+-- (Gaussian: log-noise; ROXY: 3 auxiliary parameters).
+distExtraParams :: Distribution -> Int
+distExtraParams Gaussian = 1
+distExtraParams ROXY     = 3
+distExtraParams _        = 0
+
 -- | Calculate the profile likelihood of every parameter.
 -- restartLimit bounds recursive restarts when getProfileODE finds a better point mid-profile.
 -- For Bates, getProfile handles restarts internally and never returns Left.
@@ -203,13 +222,17 @@ getAllProfiles :: PType -> EvalTree -> Target -> Target -> [CI] -> Double -> IO 
 getAllProfiles ptype et theta stdErr estCIs alpha
   -- Defensive: if theta is too short for the EvalTree's distribution,
   -- return empty profiles instead of crashing (e.g. MSE loss with Gaussian dist)
-  | U.length theta < 2 = pure []
+  | U.null theta = pure []
+  | U.length theta < maxParamOf (ctTree et) + 1 + distExtraParams (ctDist et) = pure []
   | otherwise = go 0 et theta stdErr estCIs
   where
     restartLimit = 5 :: Int
 
+    -- Give up after too many restarts instead of re-profiling forever (a
+    -- profile walk that keeps finding marginally better optima would not
+    -- terminate otherwise).
     go restarts et' theta' stdErr' estCIs'
-      | restarts >= restartLimit = profileAll restarts et' theta' stdErr' estCIs'
+      | restarts >= restartLimit = pure []
       | otherwise = profileAll restarts et' theta' stdErr' estCIs'
 
     profileAll restarts et' theta' stdErr' estCIs' = go' 0 []
@@ -269,9 +292,9 @@ getProfile et theta stdErr_i tau_max ix
       nllOptRef <- newIORef nll_opt0
       thetaOptRef <- newIORef theta_opt0
 
-      negDelta <- go kmax (-stdErr_i / 8) 0 1 mempty nllOptRef thetaOptRef
+      negDelta <- go restartLimit kmax (-stdErr_i / 8) 0 1 mempty nllOptRef thetaOptRef
       thetaOpt1 <- readIORef thetaOptRef
-      posDelta <- go kmax  (stdErr_i / 8) 0 1 ([0], [thetaOpt1]) nllOptRef thetaOptRef
+      posDelta <- go restartLimit kmax  (stdErr_i / 8) 0 1 ([0], [thetaOpt1]) nllOptRef thetaOptRef
 
       thetaOpt2 <- readIORef thetaOptRef
       let optTh' = thetaOpt2 U.! ix
@@ -281,13 +304,14 @@ getProfile et theta stdErr_i tau_max ix
           (tau2theta, theta2tau) = createSplines taus thetas stdErr_i tau_max ix optTh'
       pure $ ProfileT taus thetas optTh' tau2theta theta2tau
    where
-    kmax      = 500
+    kmax        = 500
+    restartLimit = 5 :: Int
     nll_opt0  = ctNLL et theta_opt0
     theta_opt0 = ctOptimizer et theta
     minimizer = ctOptimizerFixed et ix
 
-    go 0 _delta _t _inv_slope acc _nllRef _thetaRef = pure acc
-    go k delta t inv_slope acc@(taus, thetas) nllOptRef thetaOptRef = do
+    go _ 0 _delta _t _inv_slope acc _nllRef _thetaRef = pure acc
+    go restarts k delta t inv_slope acc@(taus, thetas) nllOptRef thetaOptRef = do
       nllOpt <- readIORef nllOptRef
       thetaOpt <- readIORef thetaOptRef
       let t_delta     = (thetaOpt U.! ix) + delta * (t + inv_slope)
@@ -310,14 +334,19 @@ getProfile et theta stdErr_i tau_max ix
                            then acc
                            else (tau:taus, theta_t:thetas)
       if | not validDelta || isNaN inv_slope -> pure acc
-         | nll_cond < nllOpt - 1e-6 * abs nllOpt -> do
-             -- Better optimum found: update references and restart walk
-             -- from the new MLE, discarding previously collected points.
-             writeIORef nllOptRef nll_cond
-             writeIORef thetaOptRef theta_t
-             go kmax delta 0 1 mempty nllOptRef thetaOptRef
+         | nll_cond < nllOpt - 1e-6 * abs nllOpt ->
+             if restarts <= 0
+               -- Restart budget exhausted: keep the point found so far
+               -- instead of walking/restarting indefinitely.
+               then pure acc'
+               else do
+                 -- Better optimum found: update references and restart walk
+                 -- from the new MLE, discarding previously collected points.
+                 writeIORef nllOptRef nll_cond
+                 writeIORef thetaOptRef theta_t
+                 go (restarts - 1) kmax delta 0 1 mempty nllOptRef thetaOptRef
          | abs tau > tau_max   -> pure acc'
-         | otherwise           -> go (k-1) delta (t + inv_slope) inv_slope' acc' nllOptRef thetaOptRef
+         | otherwise           -> go restarts (k-1) delta (t + inv_slope) inv_slope' acc' nllOptRef thetaOptRef
 
 -- Based on https://insysbio.github.io/LikelihoodProfiler.jl/latest/
 -- Borisov, Ivan, and Evgeny Metelkin. "Confidence intervals by constrained optimization—An algorithm and software package for practical identifiability analysis in systems biology." PLOS Computational Biology 16.12 (2020): e1008495.
@@ -475,7 +504,6 @@ createSplines taus thetas se tau_max ix optTh
     cols = getCol ix thetas
     rawPairs = sortOnFirst taus cols
     monoPairs = enforceMonotonicTau rawPairs
-    _ = trace ("createSplines: raw=" ++ show (length rawPairs) ++ " mono=" ++ show (length monoPairs) ++ " head=" ++ show (take 3 monoPairs) ++ " last=" ++ show (reverse $ take 3 $ reverse monoPairs)) ()
     tau2theta = genSplineFun monoPairs
     theta2tau = genSplineFun $ enforceMonotonicTheta optTh $ sortOnFirst cols taus
 

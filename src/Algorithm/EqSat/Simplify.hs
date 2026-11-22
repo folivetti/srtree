@@ -12,7 +12,7 @@
 -- Module containing the algebraic rules and simplification function.
 --
 -----------------------------------------------------------------------------
-module Algorithm.EqSat.Simplify ( Rule(..), simplifyEqSatDefault, applyMergeOnlyDftl, rewrites, rewritesParams, rewriteBasic, rewritesFun, rewritesSimple, rewritesWithConstant, myCost ) where
+module Algorithm.EqSat.Simplify ( Rule(..), ConstrFun, simplifyEqSatDefault, applyMergeOnlyDftl, rewrites, rewritesParams, rewriteBasic, rewritesFun, rewritesSimple, rewritesWithConstant, rewritesWithParam, rewritesMergeOnly, isConstPt, isConstPos, isNotParam, isNotZero, isEven, isInteger, isPositive, isValid, myCost ) where
 
 import Algorithm.EqSat (eqSat, applySingleMergeOnlyEqSat)
 import Algorithm.EqSat.Egraph
@@ -248,6 +248,28 @@ rewritesWithParam =
 
 rewritesSimple :: [Rule]
 rewritesSimple = rewriteBasic <> constReduction <> rewritesFun
+
+-- | merge-only rules: only merge e-classes or shrink expressions without
+-- introducing new structural sub-expressions. Useful to remove redundancy
+-- without inflating the e-class count (e.g. before fitting a large graph).
+rewritesMergeOnly :: [Rule]
+rewritesMergeOnly =
+    [
+      -- x + 0 = x
+      NAry EAdd [Ch (Fixed (Const 0)), Rest 'r'] :=> NAry EAdd [Rest 'r']
+      -- x * 1 = x
+    , NAry EMul [Ch (Fixed (Const 1)), Rest 'r'] :=> NAry EMul [Rest 'r']
+      -- x * 0 = 0 (provided every factor is valid)
+    , NAry EMul [Ch (Fixed (Const 0)), Rest 'r'] :=> 0 :| allValidRest 'r'
+      -- x - x = 0
+    , "x" - "x" :=> 0
+      -- x / x = 1
+    , "x" / "x" :=> 1 :| isNotZero "x"
+    , "x" ** 1 :=> "x"
+    , powabs 1 "x" :=> 1
+    , 1 ** "x" :=> 1
+    , recip (recip "x") :=> "x" :| isNotZero "x"
+    ]
 powabs l r = Fixed (Bin PowerAbs l r)
 
 -- | default cost function for simplification
