@@ -8,6 +8,12 @@
   `v0`, so a user rule could quietly become something completely different
   (and unsound). The parser now fails with `unexpected trailing input in
   pattern`.
+- **Rest patterns (`...`)** (`Text.ParseRule`): `...` in a pattern matches the
+  remaining factors of a product (or summands of a sum) of any arity, e.g.
+  `exp(v1) * ... -> recip(exp(negate(v1))) * ...` rewrites the `exp` factor
+  inside any product. Needed because n-ary matching is exact-multiset: a
+  two-factor pattern never matches a three-factor product node. At most one
+  rest per side; a source rest must also appear in the target.
 - **Pattern vocabulary: `negate`/`neg`** (and capitalized aliases) encoding
   negation as `-1 * x`, matching the rule DSL's `negate`.
 
