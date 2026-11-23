@@ -71,7 +71,7 @@ type ParsePat = Parser Pattern
 -- Pattern variables can be written as @v<i>@ or as a single letter @[a-zA-Z]@
 -- (e.g. @x + 0@).
 parsePat :: B.ByteString -> Either String Pattern
-parsePat = eitherResult . (`feed` "") . parse parsePatExpr . putEOL . B.strip
+parsePat = fmap normalizePat . eitherResult . (`feed` "") . parse parsePatExpr . putEOL . B.strip
 
 putEOL :: B.ByteString -> B.ByteString
 putEOL bs | B.null bs = bs
@@ -113,9 +113,12 @@ parsePatExpr = parsePatternExpr (prefixOps : binOps) [] var
     cube' t     = Fixed $ Uni Cube t
     recip' t    = Fixed $ Uni Recip t
 
-    var = do char 'x'
-             ix <- decimal
-             pure $ Fixed $ Var ix
+    var = do string "..."
+             c <- letter_ascii <|> pure 'r'
+             pure $ RestPat c
+          <|> do char 'x'
+                 ix <- decimal
+                 pure $ Fixed $ Var ix
           <|> do char 't'
                  ix <- decimal
                  pure $ Fixed $ Param ix
@@ -151,6 +154,22 @@ parsePatternExpr table binFuns var =
     term  = parens expr <|> choice (Prelude.map ($ expr) binFuns) <|> coef <|> var <?> "term"
     expr  = buildExpressionParser table term
     coef  = Fixed . Const <$> signed double <?> "const"
+
+-- | Normalizes a parsed pattern: flattens nested same-op n-ary chains (the
+-- @*@\/@+@ instances build left-nested @NAry@ nodes, e.g. @a * b * ...@) and
+-- turns @Ch (RestPat c)@ children into proper @Rest c@ children so a written
+-- @x * ...@ matches a product of any arity that contains @x@.
+normalizePat :: Pattern -> Pattern
+normalizePat = go
+  where
+    go (Fixed t)    = Fixed (fmap go t)
+    go (NAry op cs) = NAry op (concatMap (nChild op) cs)
+    go p            = p
+    nChild _ (Ch (RestPat c)) = [Rest c]
+    nChild op (Ch p) = case go p of
+      NAry op' cs | op' == op -> concatMap (nChild op) cs
+      p'                      -> [Ch p']
+    nChild _ x = [x]
 
 -- * Rule parsing
 
@@ -260,6 +279,18 @@ validateRule lhs rhs arr conds = do
             VarPat c               -> Left ("condition variable '" <> [c] <> "' does not appear in the source pattern")
             _ -> Left "condition arguments must be pattern variables (e.g. isNotZero(x))")
         conds
+  if length (restPats lhs) > 1 || length (restPats rhs) > 1
+    then Left "at most one '...' (rest) is allowed per side of a rule"
+    else if not (null (restPats lhs)) && null (restPats rhs)
+      then Left "the source binds '...' but the target does not: the remaining factors would be dropped"
+      else Right ()
+  where
+    restPats (NAry _ cs) = concatMap childRests cs
+    restPats (Fixed t)   = concatMap restPats (getElems t)
+    restPats _           = []
+    childRests (Ch p)     = restPats p
+    childRests (Rest c)   = [c]
+    childRests (MapP p c) = c : restPats p
 
 -- | The pattern variables occurring in a pattern.
 patVars :: Pattern -> [Char]

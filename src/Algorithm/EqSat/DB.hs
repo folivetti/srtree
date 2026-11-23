@@ -40,7 +40,7 @@ import Text.Read (readMaybe)
 -- A Pattern is either a fixed-point of a tree, an index to a pattern variable
 -- (which matches anything), a hole (only used inside a 'MapP' target function),
 -- or an n-ary Add/Mul pattern whose children are matched as a multiset.
-data Pattern = Fixed (SRTree Pattern) | VarPat Char | Hole | NAry NOp [NChild]
+data Pattern = Fixed (SRTree Pattern) | VarPat Char | Hole | NAry NOp [NChild] | RestPat Char
   deriving (Show, Eq, Ord)
 
 -- | A child of an n-ary pattern: a single child pattern ('Ch'), a rest
@@ -110,6 +110,7 @@ unFixPat (Fixed p) = p
 unFixPat (VarPat _) = error "unFixPat: VarPat is not a fixed pattern"
 unFixPat Hole       = error "unFixPat: Hole is not a fixed pattern"
 unFixPat (NAry _ _) = error "unFixPat: NAry is not a fixed pattern"
+unFixPat (RestPat _) = error "unFixPat: RestPat is not a fixed pattern"
 {-# INLINE unFixPat #-}
 
 
