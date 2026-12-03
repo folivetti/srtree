@@ -23,6 +23,7 @@ import Control.Monad.State
 import GHC.Stack (HasCallStack)
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
+import qualified Data.IntSet as IntSet
 import Data.Map (Map)
 import qualified Data.Map as Map
 import Data.List (sortBy)
@@ -225,6 +226,10 @@ match src = if hasNAry src
 -- would dominate on rules whose @genericJoin@ yields many matches. 'Nothing'
 -- disables the seen-set (pure queries).
 matchCachedWith :: ClassStore m => Maybe String -> (Query, [ClassOrVar], ClassOrVar) -> EGraphST m [(Subst, ClassOrVar)]
+-- a bare pattern variable source (e.g. `v0 -> v0 * v0 / v0`) compiles to an
+-- empty atom query: there is no root operator to anchor the join on, so it
+-- gets its own all-classes matching path.
+matchCachedWith mSk ([], _, root) = matchBareVar mSk root
 matchCachedWith mSk (q, vars, root) = do
   ss <- genericJoin q vars root
   seenSk <- case mSk of
@@ -249,14 +254,18 @@ matchCachedWith mSk (q, vars, root) = do
 
 -- | Saturation matching: consults/marks the persistent seen-set so each rule's
 -- per-iteration budget advances to genuinely new matches across ban/unban.
-matchSaturated :: ClassStore m => Pattern -> EGraphST m [(Subst, ClassOrVar)]
-matchSaturated src = if hasNAry src
-                       then matchNAryWith (Just (show src)) src
-                       else do
-                         paged <- isPagedGraph
-                         if paged
-                           then matchStreamCached (Just (show src)) src
-                           else matchCachedWith (Just (show src)) (compileToQuery src)
+-- Keyed by the whole rule (not just its source) so two rules sharing a source
+-- pattern (e.g. @v0 -> v0 * v0 / v0@ and @v0 -> v0 + v0 - v0@) do not shadow
+-- each other's roots.
+matchSaturated :: ClassStore m => Rule -> EGraphST m [(Subst, ClassOrVar)]
+matchSaturated r = let src = source r in
+  if hasNAry src
+    then matchNAryWith (Just (show r)) src
+    else do
+      paged <- isPagedGraph
+      if paged
+        then matchStreamCached (Just (show r)) src
+        else matchCachedWith (Just (show r)) (compileToQuery src)
 {-# INLINE matchSaturated #-}
 
 -- | True if the pattern (or a nested child) is an n-ary Add/Mul pattern.
@@ -355,6 +364,10 @@ matchNAryWith mSk src = do
 -- visits; the persistent mark-on-attempt seen-set makes each rule's budgets
 -- advance to new roots across the scheduler's ban/unban cycles.
 matchStreamCached :: ClassStore m => Maybe String -> Pattern -> EGraphST m [(Subst, ClassOrVar)]
+-- a bare pattern variable source has no operator to stream roots for
+-- ('opOfMay' is Nothing) and would silently match nothing: give it the
+-- all-classes matching path instead.
+matchStreamCached mSk (VarPat c) = matchBareVar mSk (Right (fromEnum c))
 matchStreamCached mSk src = do
   seen <- case mSk of
     Nothing -> pure RangeSet.empty
@@ -388,6 +401,30 @@ opOfMay (NAry EMul _) = Just (Bin Mul () ())
 opOfMay (Fixed t)     = Just (getOperator t)
 opOfMay _             = Nothing
 {-# INLINE opOfMay #-}
+
+-- | Match a bare pattern-variable source (e.g. @v0 -> v0 * v0 / v0@), binding
+-- the variable to every e-class in the graph. A bare wildcard has no root
+-- operator, so the operator-anchored matchers ('matchStreamCached' /
+-- 'matchCachedWith') cannot enumerate candidate roots for it and would
+-- silently match nothing. Every e-class is a candidate root; the match is
+-- prolific by construction, so it is bounded exactly like the streaming
+-- matcher: at most 'ruleMatchBudget' results per call, and the persistent
+-- mark-on-attempt seen-set makes the budget advance to new roots across the
+-- scheduler's ban/unban cycles.
+matchBareVar :: ClassStore m => Maybe String -> ClassOrVar -> EGraphST m [(Subst, ClassOrVar)]
+matchBareVar mSk root = do
+  seen <- case mSk of
+    Nothing -> pure RangeSet.empty
+    Just sk -> gets (Map.findWithDefault RangeSet.empty sk . _seenMatches . _eDB)
+  let ex = IntSet.fromList [ i | s <- RangeSet.toList seen, Just i <- [readMaybe s :: Maybe EClassId] ]
+  roots <- allKeys
+  let fresh = take ruleMatchBudget [ e | e <- roots, not (IntSet.member e ex) ]
+  case mSk of
+    Just sk -> modify' $ over (eDB . seenMatches)
+               (Map.insertWith RangeSet.union sk (RangeSet.fromList (map show fresh)))
+    Nothing -> pure ()
+  pure [ (Map.singleton root (SVOne (Left eid)), Left eid) | eid <- fresh ]
+{-# INLINE matchBareVar #-}
 
 -- | Recursively match a pattern against the e-class `eid`, threading a
 -- substitution map, returning every substitution that completes the match.

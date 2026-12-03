@@ -1,5 +1,38 @@
 # Changelog for srtree
 
+## 3.1.0.0
+
+- **Bare-wildcard rule sources** (`Algorithm.EqSat.DB`): a rule whose source is
+  a bare pattern variable (e.g. `v0 -> v0*v0/v0`) now matches every e-class
+  (`matchBareVar`); previously the operator-anchored matchers silently matched
+  nothing. The rule seen-set is keyed by the whole rule, so two rules sharing a
+  source (e.g. `v0 -> v0*v0/v0` and `v0 -> v0+v0-v0`) no longer shadow each
+  other's matches.
+- **Constant folding no longer corrupts parameter structure**
+  (`Algorithm.EqSat.Build`, `foldConsts`): a node whose constant analysis
+  collapsed to `ParamIx` was replaced by `EParam`, so `recip(t0)` folded to
+  `t0`, `t0 * t1` to `t0`, `t0 / t1` to `t0 * t1`, and rewrite targets such as
+  `recip(t0) * ...` silently disappeared at insertion. Only true numeric
+  constants fold now.
+- **Cycle-safe expression extraction** (`Algorithm.EqSat.Build`): rules that
+  merge an e-class with its own descendants (e.g. `v0 -> v0*v0/v0`) create
+  cyclic e-classes; `getExpressionFrom`, `getAllExpressionsFrom`,
+  `getNExpressionsFrom` and `getNEclassFrom` now carry a per-path e-class
+  visit budget (`maxClassVisits`, a class already visited twice on a path is
+  cut / replaced by a `Var 0` placeholder) and a global expansion budget
+  (`maxExtractNodes`) split into equal slices per e-node and per child, and
+  visit cost-best e-nodes first. The depth cap is consumed per nesting level
+  (sibling e-nodes share their level).
+- **Maximum expression size for enumeration** (`exprSize`, `crossBySize`):
+  `getNExpressionsFrom` takes a maximum size (0 = unlimited) counted as the
+  printed symbols of the expression (variables, parameters, constants and
+  operators each count one; a division is one operator, including the
+  printed `1` of a leading `(1 / z)` factor). Size-pruned cross products are
+  generated with bounded work instead of materialising the full product.
+- **BREAKING**: `getNExpressionsFrom`/`getNExpressionsFrom'` take the maximum
+  size argument and a visit map; `getNEclassFrom'` takes a visit map;
+  `matchSaturated` takes the whole `Rule` instead of its source pattern.
+
 ## 3.0.2.0
 
 - **Pattern parser: reject trailing input** (`Text.ParseRule`): a pattern with
